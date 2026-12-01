@@ -15,6 +15,9 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Install CMake 3.30.3
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "cmake;3.30.3"
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
