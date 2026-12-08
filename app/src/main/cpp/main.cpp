@@ -1,15 +1,12 @@
 #include "raymob.h"
 #include "llama.h"
-#include <android_native_app_glue.h>
-#include <android/asset_manager.h>
 #include <string>
 #include <vector>
 #include <sstream>
 #include <cstdio>
 #include <fstream>
+#include <cstdlib>
 #include <sys/stat.h>
-
-extern "C" struct android_app* GetAndroidApp(void);
 
 struct ChatMessage {
     std::string text;
@@ -20,13 +17,29 @@ llama_model* model = nullptr;
 llama_context* ctx = nullptr;
 
 std::string GetAndroidInternalDir() {
-    struct android_app* app = GetAndroidApp();
-    if (app && app->activity && app->activity->internalDataPath) {
-        return std::string(app->activity->internalDataPath);
+    std::ifstream cmdline("/proc/self/cmdline");
+    std::string pkgName;
+    if (std::getline(cmdline, pkgName, '\0') && !pkgName.empty()) {
+        return "/data/data/" + pkgName + "/files";
     }
     return "/data/data/com.raylib.raymob/files";
 }
 
+// دالة تجلب مسار ملف الـ APK المثبت على الهاتف تلقائياً
+std::string GetApkPath() {
+    std::ifstream maps("/proc/self/maps");
+    std::string line;
+    while (std::getline(maps, line)) {
+        size_t pos = line.find("/data/app/");
+        if (pos != std::string::npos && line.find(".apk") != std::string::npos) {
+            size_t endPos = line.find(".apk", pos) + 4;
+            return line.substr(pos, endPos - pos);
+        }
+    }
+    return "";
+}
+
+// استخراج النموذج مباشرة من الـ APK باستخدام أداة unzip المدمجة في أندرويد
 std::string ExtractModelFromAssets(const char* assetName) {
     std::string internalPath = GetAndroidInternalDir();
     mkdir(internalPath.c_str(), 0777);
@@ -37,22 +50,11 @@ std::string ExtractModelFromAssets(const char* assetName) {
         return destPath;
     }
 
-    struct android_app* app = GetAndroidApp();
-    if (!app || !app->activity || !app->activity->assetManager) return destPath;
-
-    AAsset* asset = AAssetManager_open(app->activity->assetManager, assetName, AASSET_MODE_STREAMING);
-    if (!asset) return destPath;
-
-    FILE* outFile = fopen(destPath.c_str(), "wb");
-    if (outFile) {
-        char buffer[65536];
-        int bytesRead = 0;
-        while ((bytesRead = AAsset_read(asset, buffer, sizeof(buffer))) > 0) {
-            fwrite(buffer, 1, bytesRead, outFile);
-        }
-        fclose(outFile);
+    std::string apkPath = GetApkPath();
+    if (!apkPath.empty()) {
+        std::string cmd = "unzip -p \"" + apkPath + "\" \"assets/" + std::string(assetName) + "\" > \"" + destPath + "\"";
+        system(cmd.c_str());
     }
-    AAsset_close(asset);
 
     return destPath;
 }
