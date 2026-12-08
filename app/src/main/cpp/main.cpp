@@ -279,11 +279,10 @@ int main() {
         if (currentInput.empty()) {
             DrawText("Tap here to type...", (int)inputBox.x + 25, (int)inputBox.y + 32, 32, GRAY);
         } else {
-Use code with caution.
-int maxInputChars = (int)(inputBox.width - 50) / 18;
-std::string displayStr = currentInput.length() > (size_t)maxInputChars ? currentInput.substr(currentInput.length() - maxInputChars) : currentInput;
-DrawText((displayStr + "|").c_str(), (int)inputBox.x + 25, (int)inputBox.y + 32, 32, BLACK);
-}
+            int maxInputChars = (int)(inputBox.width - 50) / 18;
+            std::string displayStr = currentInput.length() > (size_t)maxInputChars ? currentInput.substr(currentInput.length() - maxInputChars) : currentInput;
+            DrawText((displayStr + "|").c_str(), (int)inputBox.x + 25, (int)inputBox.y + 32, 32, BLACK);
+        }
 DrawRectangleRounded(sendBtn, 0.25f, 10, Color{ 9, 132, 227, 255 });
 DrawText("Send", (int)sendBtn.x + 22, (int)sendBtn.y + 32, 34, WHITE);
 EndDrawing();
