@@ -15,15 +15,17 @@ struct ChatMessage {
 llama_model* model = nullptr;
 llama_context* ctx = nullptr;
 
-// 1. دالة لنسخ النموذج من مجلد assets داخل الـ APK إلى ذاكرة الهاتف الداخلية
+// 1. دالة لنسخ النموذج إلى مجلد بيانات التطبيق الداخلي المسموح بالكتابة فيه على أندرويد
 std::string ExtractModelFromAssets(const char* assetName) {
-    const char* internalPath = GetApplicationDirectory(); 
+    const char* internalPath = GetAndroidApp()->activity->internalDataPath;
     std::string destPath = std::string(internalPath) + "/" + assetName;
 
-    // إذا كان الملف منسوخاً مسبقاً لا نعيد نسخه
-    if (FileExists(destPath.c_str())) return destPath;
+    // التحقق من وجود الملف وحجمه (أكبر من 10 ميجابايت لضمان اكتماله)
+    if (FileExists(destPath.c_str()) && GetFileLength(destPath.c_str()) > 10000000) {
+        return destPath;
+    }
 
-    // قراءة الملف من assets وحفظه في ذاكرة التطبيق
+    // قراءة الملف من assets داخل الـ APK وحفظه في ذاكرة التطبيق
     int dataSize = 0;
     unsigned char* fileData = LoadFileData(assetName, &dataSize);
     if (fileData != nullptr && dataSize > 0) {
@@ -33,11 +35,13 @@ std::string ExtractModelFromAssets(const char* assetName) {
     return destPath;
 }
 
-// 2. تهيئة نموذج الذكاء الاصطناعي عند تشغيل التطبيق
+// 2. تهيئة نموذج الذكاء الاصطناعي مع تعطيل use_mmap لضمان التوافق مع أندرويد
 bool InitLocalAI(const std::string& modelPath) {
     llama_backend_init();
 
     llama_model_params model_params = llama_model_default_params();
+    model_params.use_mmap = false; // ضروري لتجنب فشل التحميل على هواتف أندرويد
+
     model = llama_model_load_from_file(modelPath.c_str(), model_params);
     if (!model) return false;
 
@@ -93,7 +97,7 @@ std::string AskPhoneAI(const std::string& userPrompt) {
     }
 
     llama_sampler_free(smpl);
-   llama_memory_clear(llama_get_memory(ctx), true); //تنظيف الذاكرة المؤقتة للسؤال القادم
+    llama_memory_clear(llama_get_memory(ctx), true); // تنظيف الذاكرة المؤقتة للسؤال القادم
     return response.empty() ? "..." : response;
 }
 
@@ -118,26 +122,31 @@ int main() {
     InitWindow(0, 0, "AI Chat");
     SetTargetFPS(60);
 
-    int screenW = GetScreenWidth();
-    int screenH = GetScreenHeight();
-
-    // استخراج وتحميل النموذج من مجلد assets (تأكد من تطابق الاسم تماماً)
+    // استخراج وتحميل النموذج من مجلد assets
     std::string modelPath = ExtractModelFromAssets("SmolLM2-135M-Instruct-Q4_K_L.gguf");
     bool aiReady = InitLocalAI(modelPath);
 
     std::vector<ChatMessage> messages;
-    messages.push_back({ aiReady ? "Hello! How can I help you today?" : "Error: AI Model failed to load!", false });
+    if (aiReady) {
+        messages.push_back({ "Hello! How can I help you today?", false });
+    } else {
+        messages.push_back({ "Failed at: " + modelPath, false });
+    }
 
     std::string currentInput = "";
     int fontSize = 36;
     bool keyboardOpen = false;
 
     while (!WindowShouldClose()) {
+        // تحديث أبعاد الشاشة باستمرار لدعم تدوير الهاتف (أفقي/عمودي)
+        int screenW = GetScreenWidth();
+        int screenH = GetScreenHeight();
+
         Vector2 touchPos = GetMousePosition();
         bool tapped = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 
-        // رفع شريط الكتابة للأعلى قليلاً عند فتح لوحة المفاتيح لكي لا تغطيه
-        int barOffsetY = keyboardOpen ? 650 : 150;
+        // رفع شريط الكتابة قليلاً عند فتح لوحة المفاتيح
+        int barOffsetY = keyboardOpen ? (screenH / 2) : 150;
         Rectangle inputBox = { 20, (float)(screenH - barOffsetY + 20), (float)(screenW - 190), 100 };
         Rectangle sendBtn  = { (float)(screenW - 150), (float)(screenH - barOffsetY + 20), 130, 100 };
 
@@ -168,16 +177,19 @@ int main() {
             HideSoftKeyboard();
             keyboardOpen = false;
             
-            messages.push_back({ WrapText(currentInput, 26), true });
+            int charsPerLine = (screenW - 200) / 20;
+            if (charsPerLine < 20) charsPerLine = 20;
+
+            messages.push_back({ WrapText(currentInput, charsPerLine), true });
             
             std::string reply = AskPhoneAI(currentInput);
-            messages.push_back({ WrapText(reply, 26), false });
+            messages.push_back({ WrapText(reply, charsPerLine), false });
 
             currentInput = "";
             
-            // الإبقاء على آخر 6 رسائل فقط لكي لا تخرج عن الشاشة
-            if (messages.size() > 6) {
-                messages.erase(messages.begin(), messages.begin() + (messages.size() - 6));
+            // الإبقاء على آخر 5 رسائل فقط لكي لا تخرج عن الشاشة
+            if (messages.size() > 5) {
+                messages.erase(messages.begin(), messages.begin() + (messages.size() - 5));
             }
         }
 
@@ -220,7 +232,8 @@ int main() {
         if (currentInput.empty()) {
             DrawText("Tap here to type...", (int)inputBox.x + 25, (int)inputBox.y + 32, 32, GRAY);
         } else {
-            std::string displayStr = currentInput.length() > 22 ? currentInput.substr(currentInput.length() - 22) : currentInput;
+            int maxInputChars = (int)(inputBox.width - 50) / 18;
+            std::string displayStr = currentInput.length() > (size_t)maxInputChars ? currentInput.substr(currentInput.length() - maxInputChars) : currentInput;
             DrawText((displayStr + "|").c_str(), (int)inputBox.x + 25, (int)inputBox.y + 32, 32, BLACK);
         }
 
