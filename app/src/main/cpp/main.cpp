@@ -4,6 +4,7 @@
 #include <vector>
 #include <sstream>
 #include <cstdio>
+#include <fstream>
 
 // هيكل لحفظ كل رسالة في المحادثة
 struct ChatMessage {
@@ -15,10 +16,20 @@ struct ChatMessage {
 llama_model* model = nullptr;
 llama_context* ctx = nullptr;
 
-// 1. دالة لنسخ النموذج إلى مجلد بيانات التطبيق الداخلي المسموح بالكتابة فيه على أندرويد
+// دالة ذكية تجلب مسار تخزين التطبيق الداخلي على أندرويد تلقائياً مهما كان اسم الحزمة
+std::string GetAndroidInternalDir() {
+    std::ifstream cmdline("/proc/self/cmdline");
+    std::string pkgName;
+    if (std::getline(cmdline, pkgName, '\0') && !pkgName.empty()) {
+        return "/data/data/" + pkgName + "/files";
+    }
+    return "/data/local/tmp";
+}
+
+// 1. دالة لنسخ النموذج من assets داخل الـ APK إلى ذاكرة الهاتف الداخلية
 std::string ExtractModelFromAssets(const char* assetName) {
-  const char* internalPath = GetInternalStoragePath();
-    std::string destPath = std::string(internalPath) + "/" + assetName;
+    std::string internalPath = GetAndroidInternalDir();
+    std::string destPath = internalPath + "/" + assetName;
 
     // التحقق من وجود الملف وحجمه (أكبر من 10 ميجابايت لضمان اكتماله)
     if (FileExists(destPath.c_str()) && GetFileLength(destPath.c_str()) > 10000000) {
@@ -35,13 +46,11 @@ std::string ExtractModelFromAssets(const char* assetName) {
     return destPath;
 }
 
-// 2. تهيئة نموذج الذكاء الاصطناعي مع تعطيل use_mmap لضمان التوافق مع أندرويد
+// 2. تهيئة نموذج الذكاء الاصطناعي عند تشغيل التطبيق
 bool InitLocalAI(const std::string& modelPath) {
     llama_backend_init();
 
     llama_model_params model_params = llama_model_default_params();
-    model_params.use_mmap = false; // ضروري لتجنب فشل التحميل على هواتف أندرويد
-
     model = llama_model_load_from_file(modelPath.c_str(), model_params);
     if (!model) return false;
 
