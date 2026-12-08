@@ -3,7 +3,14 @@
 
 # Set the minimum required version of CMake
 cmake_minimum_required(VERSION 3.22.1)
+set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 
+add_subdirectory(llama.cpp)
+
+# ربط مكتبة llama مع raylib في مشروعك
+target_link_libraries(${PROJECT_NAME} raylib llama common)
 # Set standards for C and C++
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_CXX_STANDARD 11)
