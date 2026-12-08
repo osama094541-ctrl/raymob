@@ -19,12 +19,17 @@ jobs:
       - name: Install CMake 3.30.3
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "cmake;3.30.3"
 
-      - name: Setup AI Model and llama.cpp
+      - name: Checkout llama.cpp
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          path: app/src/main/cpp/llama.cpp
+
+      - name: Download AI Model
         run: |
           mkdir -p app/src/main/assets
-          curl -L "https://huggingface.co" -o app/src/main/assets/SmolLM2-135M-Instruct-Q4_K_L.gguf
-          rm -rf app/src/main/cpp/llama.cpp
-          git clone --depth 1 https://github.com app/src/main/cpp/llama.cpp
+          wget -O app/src/main/assets/SmolLM2-135M-Instruct-Q4_K_L.gguf https://huggingface.co
+          ls -lh app/src/main/assets/SmolLM2-135M-Instruct-Q4_K_L.gguf
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
