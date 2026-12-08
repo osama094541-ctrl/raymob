@@ -15,6 +15,7 @@ struct ChatMessage {
 
 llama_model* model = nullptr;
 llama_context* ctx = nullptr;
+std::string debugInfo = "";
 
 std::string GetAndroidInternalDir() {
     std::ifstream cmdline("/proc/self/cmdline");
@@ -25,7 +26,6 @@ std::string GetAndroidInternalDir() {
     return "/data/data/com.raylib.raymob/files";
 }
 
-// دالة تجلب مسار ملف الـ APK المثبت على الهاتف تلقائياً
 std::string GetApkPath() {
     std::ifstream maps("/proc/self/maps");
     std::string line;
@@ -36,20 +36,37 @@ std::string GetApkPath() {
             return line.substr(pos, endPos - pos);
         }
     }
-    return "";
+    return "NOT_FOUND";
 }
 
-// استخراج النموذج مباشرة من الـ APK باستخدام أداة unzip المدمجة في أندرويد
 std::string ExtractModelFromAssets(const char* assetName) {
     std::string internalPath = GetAndroidInternalDir();
     mkdir(internalPath.c_str(), 0777);
-
     std::string destPath = internalPath + "/" + assetName;
 
     if (FileExists(destPath.c_str()) && GetFileLength(destPath.c_str()) > 10000000) {
         return destPath;
     }
 
+    std::string apkPath = GetApkPath();
+    debugInfo = "APK: " + apkPath;
+
+    if (apkPath != "NOT_FOUND") {
+        // 1. محاولة الاستخراج عبر أداة unzip في أندرويد
+        std::string cmd = "unzip -p \"" + apkPath + "\" \"assets/" + std::string(assetName) + "\" > \"" + destPath + "\" 2> \"" + internalPath + "/err.txt\"";
+        int res = system(cmd.c_str());
+        debugInfo += " | res=" + std::to_string(res);
+
+        // قراءة رسالة الخطأ إن وجدت
+        std::ifstream errFile(internalPath + "/err.txt");
+        std::string errLine;
+        if (std::getline(errFile, errLine) && !errLine.empty()) {
+            debugInfo += " | err=" + errLine;
+        }
+    }
+
+    return destPath;
+}
     std::string apkPath = GetApkPath();
     if (!apkPath.empty()) {
         std::string cmd = "unzip -p \"" + apkPath + "\" \"assets/" + std::string(assetName) + "\" > \"" + destPath + "\"";
@@ -136,11 +153,11 @@ int main() {
     std::string modelPath = ExtractModelFromAssets("SmolLM2-135M-Instruct-Q4_K_L.gguf");
     bool aiReady = InitLocalAI(modelPath);
 
-    std::vector<ChatMessage> messages;
+   std::vector<ChatMessage> messages;
     if (aiReady) {
         messages.push_back({ "Hello! How can I help you today?", false });
     } else {
-        messages.push_back({ "Failed! File size: " + std::to_string(GetFileLength(modelPath.c_str())), false });
+        messages.push_back({ WrapText("Size: " + std::to_string(GetFileLength(modelPath.c_str())) + " | " + debugInfo, 26), false });
     }
 
     std::string currentInput = "";
