@@ -1,5 +1,6 @@
 #include "raymob.h"
 #include "llama.h"
+#include <android/asset_manager.h>
 #include <string>
 #include <vector>
 #include <sstream>
@@ -34,12 +35,23 @@ std::string ExtractModelFromAssets(const char* assetName) {
         return destPath;
     }
 
-    int dataSize = 0;
-    unsigned char* fileData = LoadFileData(assetName, &dataSize);
-    if (fileData != nullptr && dataSize > 0) {
-        SaveFileData(destPath.c_str(), fileData, dataSize);
-        UnloadFileData(fileData);
+    AAssetManager* mgr = GetAssetManager();
+    if (!mgr) return destPath;
+
+    AAsset* asset = AAssetManager_open(mgr, assetName, AASSET_MODE_STREAMING);
+    if (!asset) return destPath;
+
+    FILE* outFile = fopen(destPath.c_str(), "wb");
+    if (outFile) {
+        char buffer[65536];
+        int bytesRead = 0;
+        while ((bytesRead = AAsset_read(asset, buffer, sizeof(buffer))) > 0) {
+            fwrite(buffer, 1, bytesRead, outFile);
+        }
+        fclose(outFile);
     }
+    AAsset_close(asset);
+
     return destPath;
 }
 
