@@ -17,7 +17,7 @@ llama_context* ctx = nullptr;
 
 // 1. دالة لنسخ النموذج إلى مجلد بيانات التطبيق الداخلي المسموح بالكتابة فيه على أندرويد
 std::string ExtractModelFromAssets(const char* assetName) {
-    const char* internalPath = GetAndroidApp()->activity->internalDataPath;
+  const char* internalPath = GetInternalStoragePath();
     std::string destPath = std::string(internalPath) + "/" + assetName;
 
     // التحقق من وجود الملف وحجمه (أكبر من 10 ميجابايت لضمان اكتماله)
