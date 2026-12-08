@@ -52,12 +52,10 @@ std::string ExtractModelFromAssets(const char* assetName) {
     debugInfo = "APK: " + apkPath;
 
     if (apkPath != "NOT_FOUND") {
-        // 1. محاولة الاستخراج عبر أداة unzip في أندرويد
         std::string cmd = "unzip -p \"" + apkPath + "\" \"assets/" + std::string(assetName) + "\" > \"" + destPath + "\" 2> \"" + internalPath + "/err.txt\"";
         int res = system(cmd.c_str());
         debugInfo += " | res=" + std::to_string(res);
 
-        // قراءة رسالة الخطأ إن وجدت
         std::ifstream errFile(internalPath + "/err.txt");
         std::string errLine;
         if (std::getline(errFile, errLine) && !errLine.empty()) {
@@ -67,14 +65,7 @@ std::string ExtractModelFromAssets(const char* assetName) {
 
     return destPath;
 }
-    std::string apkPath = GetApkPath();
-    if (!apkPath.empty()) {
-        std::string cmd = "unzip -p \"" + apkPath + "\" \"assets/" + std::string(assetName) + "\" > \"" + destPath + "\"";
-        system(cmd.c_str());
-    }
 
-    return destPath;
-}
 bool InitLocalAI(const std::string& modelPath) {
     llama_backend_init();
 
@@ -153,7 +144,7 @@ int main() {
     std::string modelPath = ExtractModelFromAssets("SmolLM2-135M-Instruct-Q4_K_L.gguf");
     bool aiReady = InitLocalAI(modelPath);
 
-   std::vector<ChatMessage> messages;
+    std::vector<ChatMessage> messages;
     if (aiReady) {
         messages.push_back({ "Hello! How can I help you today?", false });
     } else {
