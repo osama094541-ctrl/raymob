@@ -1,5 +1,6 @@
 #include "raymob.h"
 #include "llama.h"
+#include <android_native_app_glue.h>
 #include <android/asset_manager.h>
 #include <string>
 #include <vector>
@@ -7,6 +8,8 @@
 #include <cstdio>
 #include <fstream>
 #include <sys/stat.h>
+
+extern "C" struct android_app* GetAndroidApp(void);
 
 struct ChatMessage {
     std::string text;
@@ -17,12 +20,11 @@ llama_model* model = nullptr;
 llama_context* ctx = nullptr;
 
 std::string GetAndroidInternalDir() {
-    std::ifstream cmdline("/proc/self/cmdline");
-    std::string pkgName;
-    if (std::getline(cmdline, pkgName, '\0') && !pkgName.empty()) {
-        return "/data/data/" + pkgName + "/files";
+    struct android_app* app = GetAndroidApp();
+    if (app && app->activity && app->activity->internalDataPath) {
+        return std::string(app->activity->internalDataPath);
     }
-    return "/data/local/tmp";
+    return "/data/data/com.raylib.raymob/files";
 }
 
 std::string ExtractModelFromAssets(const char* assetName) {
@@ -35,10 +37,10 @@ std::string ExtractModelFromAssets(const char* assetName) {
         return destPath;
     }
 
-    AAssetManager* mgr = GetAssetManager();
-    if (!mgr) return destPath;
+    struct android_app* app = GetAndroidApp();
+    if (!app || !app->activity || !app->activity->assetManager) return destPath;
 
-    AAsset* asset = AAssetManager_open(mgr, assetName, AASSET_MODE_STREAMING);
+    AAsset* asset = AAssetManager_open(app->activity->assetManager, assetName, AASSET_MODE_STREAMING);
     if (!asset) return destPath;
 
     FILE* outFile = fopen(destPath.c_str(), "wb");
@@ -54,7 +56,6 @@ std::string ExtractModelFromAssets(const char* assetName) {
 
     return destPath;
 }
-
 bool InitLocalAI(const std::string& modelPath) {
     llama_backend_init();
 
