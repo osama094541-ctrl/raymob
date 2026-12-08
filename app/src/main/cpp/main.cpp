@@ -16,15 +16,11 @@ struct ChatMessage {
 
 llama_model* model = nullptr;
 llama_context* ctx = nullptr;
-std::string debugInfo = "";
 
 std::string GetAndroidInternalDir() {
-    std::ifstream cmdline("/proc/self/cmdline");
-    std::string pkgName;
-    if (std::getline(cmdline, pkgName, '\0') && !pkgName.empty()) {
-        return "/data/data/" + pkgName + "/files";
-    }
-    return "/data/data/com.raylib.raymob/files";
+    std::string dir = "/data/user/0/com.raylib.raymob/cache";
+    mkdir(dir.c_str(), 0777);
+    return dir;
 }
 
 std::string GetApkPath() {
@@ -42,7 +38,6 @@ std::string GetApkPath() {
 
 std::string ExtractModelFromAssets(const char* assetName) {
     std::string internalPath = GetAndroidInternalDir();
-    mkdir(internalPath.c_str(), 0777);
     std::string destPath = internalPath + "/" + assetName;
 
     if (FileExists(destPath.c_str()) && GetFileLength(destPath.c_str()) > 10000000) {
@@ -50,14 +45,10 @@ std::string ExtractModelFromAssets(const char* assetName) {
     }
 
     std::string apkPath = GetApkPath();
-    debugInfo = "APK: " + apkPath;
     if (apkPath == "NOT_FOUND") return destPath;
 
     FILE* apk = fopen(apkPath.c_str(), "rb");
-    if (!apk) {
-        debugInfo += " | Cannot open APK";
-        return destPath;
-    }
+    if (!apk) return destPath;
 
     std::string targetEntry = std::string("assets/") + assetName;
     uint32_t sig = 0;
@@ -77,7 +68,6 @@ std::string ExtractModelFromAssets(const char* assetName) {
             fseek(apk, extraLen, SEEK_CUR);
 
             if (entryName == targetEntry) {
-                debugInfo += " | Found! comp=" + std::to_string(compression) + " size=" + std::to_string(compSize);
                 if (compression == 0 && compSize > 0) {
                     FILE* out = fopen(destPath.c_str(), "wb");
                     if (out) {
@@ -188,12 +178,11 @@ int main() {
     if (aiReady) {
         messages.push_back({ "Hello! How can I help you today?", false });
     } else {
-        messages.push_back({ WrapText("Size: " + std::to_string(GetFileLength(modelPath.c_str())) + " | " + debugInfo, 26), false });
+        messages.push_back({ "Error: Model failed to load!", false });
     }
 
     std::string currentInput = "";
     int fontSize = 36;
-    bool keyboardOpen = false;
 
     while (!WindowShouldClose()) {
         int screenW = GetScreenWidth();
@@ -202,33 +191,59 @@ int main() {
         Vector2 touchPos = GetMousePosition();
         bool tapped = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 
-        int barOffsetY = keyboardOpen ? (screenH / 2) : 150;
-        Rectangle inputBox = { 20, (float)(screenH - barOffsetY + 20), (float)(screenW - 190), 100 };
-        Rectangle sendBtn  = { (float)(screenW - 150), (float)(screenH - barOffsetY + 20), 130, 100 };
+        // أزرار سريعة للتجربة المباشرة بضغطة واحدة فوق شريط الكتابة
+        Rectangle qBtn1 = { 20, (float)(screenH - 220), 220, 60 };
+        Rectangle qBtn2 = { 255, (float)(screenH - 220), 260, 60 };
+
+        // شريط الكتابة الثابت في أسفل الشاشة لسهولة اللمس والإرسال
+        Rectangle inputBox = { 20, (float)(screenH - 130), (float)(screenW - 210), 100 };
+        Rectangle sendBtn  = { (float)(screenW - 170), (float)(screenH - 130), 150, 100 };
 
         if (tapped && CheckCollisionPointRec(touchPos, inputBox)) {
             ShowSoftKeyboard();
-            keyboardOpen = true;
-        } else if (tapped && !CheckCollisionPointRec(touchPos, sendBtn) && keyboardOpen) {
-            HideSoftKeyboard();
-            keyboardOpen = false;
         }
 
-        int key = GetCharPressed();
-        while (key > 0) {
-            if (key >= 32 && key <= 125) {
-                currentInput += (char)key;
+        // تعبئة النص من الأزرار السريعة للتجربة الفورية
+        if (tapped && CheckCollisionPointRec(touchPos, qBtn1)) {
+            currentInput = "Who are you?";
+        }
+        if (tapped && CheckCollisionPointRec(touchPos, qBtn2)) {
+            currentInput = "Tell me a joke";
+        }
+
+        // 1. التقاط الحروف عبر GetCharPressed (لوحة المفاتيح الافتراضية)
+        int charKey = GetCharPressed();
+        while (charKey > 0) {
+            if (charKey >= 32 && charKey <= 125) {
+                currentInput += (char)charKey;
             }
-            key = GetCharPressed();
-        }
-        if (IsKeyPressed(KEY_BACKSPACE) && !currentInput.empty()) {
-            currentInput.pop_back();
+            charKey = GetCharPressed();
         }
 
+        // 2. التقاط الحروف عبر GetKeyPressed (لكيبورد الحاسوب والمحاكيات مثل BlueStacks)
+        int rawKey = GetKeyPressed();
+        while (rawKey > 0) {
+            if (rawKey >= KEY_A && rawKey <= KEY_Z) {
+                bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+                char c = (char)(shift ? rawKey : (rawKey + 32));
+                // تجنب التكرار إذا التقطه GetCharPressed
+                if (currentInput.empty() || currentInput.back() != c) {
+                    currentInput += c;
+                }
+            } else if (rawKey >= KEY_ZERO && rawKey <= KEY_NINE) {
+                currentInput += (char)rawKey;
+            } else if (rawKey == KEY_SPACE) {
+                currentInput += ' ';
+            } else if (rawKey == KEY_BACKSPACE && !currentInput.empty()) {
+                currentInput.pop_back();
+            }
+            rawKey = GetKeyPressed();
+        }
+
+        // إرسال الرسالة عند الضغط على زر Send أو مفتاح Enter
         bool sendTriggered = (tapped && CheckCollisionPointRec(touchPos, sendBtn)) || IsKeyPressed(KEY_ENTER);
         if (sendTriggered && !currentInput.empty() && aiReady) {
             HideSoftKeyboard();
-            keyboardOpen = false;
             
             int charsPerLine = (screenW - 200) / 20;
             if (charsPerLine < 20) charsPerLine = 20;
@@ -240,18 +255,18 @@ int main() {
 
             currentInput = "";
             
-            if (messages.size() > 5) {
-                messages.erase(messages.begin(), messages.begin() + (messages.size() - 5));
+            if (messages.size() > 4) {
+                messages.erase(messages.begin(), messages.begin() + (messages.size() - 4));
             }
         }
 
         BeginDrawing();
         ClearBackground(Color{ 245, 246, 250, 255 });
 
-        DrawRectangle(0, 0, screenW, 120, Color{ 45, 52, 54, 255 });
-        DrawText("My Offline AI", 35, 42, 42, WHITE);
+        DrawRectangle(0, 0, screenW, 110, Color{ 45, 52, 54, 255 });
+        DrawText("My Offline AI", 35, 35, 42, WHITE);
 
-        int currentY = 150;
+        int currentY = 135;
         for (const auto& msg : messages) {
             int lineCount = 1;
             for (char c : msg.text) if (c == '\n') lineCount++;
@@ -262,29 +277,32 @@ int main() {
                 Rectangle userBubble = { (float)(screenW - bubbleW - 25), (float)currentY, (float)bubbleW, (float)bubbleH };
                 DrawRectangleRounded(userBubble, 0.2f, 10, Color{ 9, 132, 227, 255 });
                 DrawText(msg.text.c_str(), (int)userBubble.x + 25, currentY + 18, fontSize, WHITE);
-            } else {
-                Rectangle aiBubble = { 25, (float)currentY, (float)bubbleW, (float)bubbleH };
-                DrawRectangleRounded(aiBubble, 0.2f, 10, WHITE);
-                DrawRectangleRoundedLines(aiBubble, 0.2f, 10, LIGHTGRAY);
-                DrawText(msg.text.c_str(), 50, currentY + 18, fontSize, DARKGRAY);
-            }
-
-            currentY += bubbleH + 25;
-        }
-
-        DrawRectangle(0, screenH - barOffsetY, screenW, 150, WHITE);
-        DrawLine(0, screenH - barOffsetY, screenW, screenH - barOffsetY, LIGHTGRAY);
-
-        DrawRectangleRounded(inputBox, 0.25f, 10, Color{ 240, 240, 240, 255 });
-        if (currentInput.empty()) {
-            DrawText("Tap here to type...", (int)inputBox.x + 25, (int)inputBox.y + 32, 32, GRAY);
-        } else {
-            int maxInputChars = (int)(inputBox.width - 50) / 18;
-            std::string displayStr = currentInput.length() > (size_t)maxInputChars ? currentInput.substr(currentInput.length() - maxInputChars) : currentInput;
-            DrawText((displayStr + "|").c_str(), (int)inputBox.x + 25, (int)inputBox.y + 32, 32, BLACK);
-        }
+} else {
+Rectangle aiBubble = { 25, (float)currentY, (float)bubbleW, (float)bubbleH };
+DrawRectangleRounded(aiBubble, 0.2f, 10, WHITE);
+DrawRectangleRoundedLines(aiBubble, 0.2f, 10, LIGHTGRAY);
+DrawText(msg.text.c_str(), 50, currentY + 18, fontSize, DARKGRAY);
+}
+currentY += bubbleH + 20;
+}
+// رسم أزرار الاقتراحات السريعة
+DrawRectangleRounded(qBtn1, 0.3f, 10, Color{ 223, 230, 233, 255 });
+DrawText("Who are you?", (int)qBtn1.x + 18, (int)qBtn1.y + 16, 26, DARKGRAY);
+DrawRectangleRounded(qBtn2, 0.3f, 10, Color{ 223, 230, 233, 255 });
+DrawText("Tell me a joke", (int)qBtn2.x + 18, (int)qBtn2.y + 16, 26, DARKGRAY);
+// شريط الكتابة السفلي
+DrawRectangle(0, screenH - 150, screenW, 150, WHITE);
+DrawLine(0, screenH - 150, screenW, screenH - 150, LIGHTGRAY);
+DrawRectangleRounded(inputBox, 0.25f, 10, Color{ 240, 240, 240, 255 });
+if (currentInput.empty()) {
+DrawText("Tap here or use buttons above...", (int)inputBox.x + 25, (int)inputBox.y + 32, 30, GRAY);
+} else {
+int maxInputChars = (int)(inputBox.width - 50) / 18;
+std::string displayStr = currentInput.length() > (size_t)maxInputChars ? currentInput.substr(currentInput.length() - maxInputChars) : currentInput;
+DrawText((displayStr + "|").c_str(), (int)inputBox.x + 25, (int)inputBox.y + 32, 32, BLACK);
+}
 DrawRectangleRounded(sendBtn, 0.25f, 10, Color{ 9, 132, 227, 255 });
-DrawText("Send", (int)sendBtn.x + 22, (int)sendBtn.y + 32, 34, WHITE);
+DrawText("Send", (int)sendBtn.x + 32, (int)sendBtn.y + 32, 34, WHITE);
 EndDrawing();
 }
 if (ctx) llama_free(ctx);
