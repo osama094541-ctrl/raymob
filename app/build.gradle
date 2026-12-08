@@ -160,7 +160,11 @@ android {
         viewBinding true
     }
 }
-
+android {
+    aaptOptions {
+        noCompress "gguf"
+    }
+}
 /*
 
 // Add your project's dependencies here.
