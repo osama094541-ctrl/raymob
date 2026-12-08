@@ -28,10 +28,11 @@ jobs:
       - name: Download AI Model
         run: |
           mkdir -p app/src/main/assets
-          curl -L -A "Mozilla/5.0" "https://huggingface.co" -o app/src/main/assets/SmolLM2-135M-Instruct-Q4_K_L.gguf
+          pip install -q huggingface_hub
+          python3 -c "from huggingface_hub import hf_hub_download; hf_hub_download(repo_id='HuggingFaceTB/SmolLM2-135M-Instruct-GGUF', filename='smollm2-135m-instruct-q4_k_m.gguf', local_dir='app/src/main/assets')"
+          mv app/src/main/assets/smollm2-135m-instruct-q4_k_m.gguf app/src/main/assets/SmolLM2-135M-Instruct-Q4_K_L.gguf
           ls -lh app/src/main/assets/SmolLM2-135M-Instruct-Q4_K_L.gguf
           if [ $(stat -c%s "app/src/main/assets/SmolLM2-135M-Instruct-Q4_K_L.gguf") -lt 50000000 ]; then exit 1; fi
-
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
