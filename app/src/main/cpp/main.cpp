@@ -5,7 +5,8 @@
 #include <sstream>
 #include <cstdio>
 #include <fstream>
-#include <cstdlib>
+#include <cstring>
+#include <cstdint>
 #include <sys/stat.h>
 
 struct ChatMessage {
@@ -50,19 +51,58 @@ std::string ExtractModelFromAssets(const char* assetName) {
 
     std::string apkPath = GetApkPath();
     debugInfo = "APK: " + apkPath;
+    if (apkPath == "NOT_FOUND") return destPath;
 
-    if (apkPath != "NOT_FOUND") {
-        std::string cmd = "unzip -p \"" + apkPath + "\" \"assets/" + std::string(assetName) + "\" > \"" + destPath + "\" 2> \"" + internalPath + "/err.txt\"";
-        int res = system(cmd.c_str());
-        debugInfo += " | res=" + std::to_string(res);
+    FILE* apk = fopen(apkPath.c_str(), "rb");
+    if (!apk) {
+        debugInfo += " | Cannot open APK";
+        return destPath;
+    }
 
-        std::ifstream errFile(internalPath + "/err.txt");
-        std::string errLine;
-        if (std::getline(errFile, errLine) && !errLine.empty()) {
-            debugInfo += " | err=" + errLine;
+    std::string targetEntry = std::string("assets/") + assetName;
+    uint32_t sig = 0;
+
+    while (fread(&sig, 4, 1, apk) == 1) {
+        if (sig == 0x04034b50) {
+            uint8_t header[26];
+            if (fread(header, 1, 26, apk) != 26) break;
+
+            uint16_t compression = *(uint16_t*)(header + 4);
+            uint32_t compSize    = *(uint32_t*)(header + 14);
+            uint16_t nameLen     = *(uint16_t*)(header + 22);
+            uint16_t extraLen    = *(uint16_t*)(header + 24);
+
+            std::string entryName(nameLen, '\0');
+            if (fread(&entryName[0], 1, nameLen, apk) != nameLen) break;
+            fseek(apk, extraLen, SEEK_CUR);
+
+            if (entryName == targetEntry) {
+                debugInfo += " | Found! comp=" + std::to_string(compression) + " size=" + std::to_string(compSize);
+                if (compression == 0 && compSize > 0) {
+                    FILE* out = fopen(destPath.c_str(), "wb");
+                    if (out) {
+                        char buf[65536];
+                        uint32_t remaining = compSize;
+                        while (remaining > 0) {
+                            size_t toRead = remaining < sizeof(buf) ? remaining : sizeof(buf);
+                            size_t r = fread(buf, 1, toRead, apk);
+                            if (r == 0) break;
+                            fwrite(buf, 1, r, out);
+                            remaining -= r;
+                        }
+                        fclose(out);
+                    }
+                }
+                break;
+            } else {
+                fseek(apk, compSize, SEEK_CUR);
+            }
+        } else {
+            break;
         }
     }
 
+    fclose(apk);
     return destPath;
 }
 
@@ -239,20 +279,18 @@ int main() {
         if (currentInput.empty()) {
             DrawText("Tap here to type...", (int)inputBox.x + 25, (int)inputBox.y + 32, 32, GRAY);
         } else {
-            int maxInputChars = (int)(inputBox.width - 50) / 18;
-            std::string displayStr = currentInput.length() > (size_t)maxInputChars ? currentInput.substr(currentInput.length() - maxInputChars) : currentInput;
-            DrawText((displayStr + "|").c_str(), (int)inputBox.x + 25, (int)inputBox.y + 32, 32, BLACK);
-        }
-
-        DrawRectangleRounded(sendBtn, 0.25f, 10, Color{ 9, 132, 227, 255 });
-        DrawText("Send", (int)sendBtn.x + 22, (int)sendBtn.y + 32, 34, WHITE);
-
-        EndDrawing();
-    }
-
-    if (ctx) llama_free(ctx);
-    if (model) llama_model_free(model);
-    llama_backend_free();
-    CloseWindow();
-    return 0;
+Use code with caution.
+int maxInputChars = (int)(inputBox.width - 50) / 18;
+std::string displayStr = currentInput.length() > (size_t)maxInputChars ? currentInput.substr(currentInput.length() - maxInputChars) : currentInput;
+DrawText((displayStr + "|").c_str(), (int)inputBox.x + 25, (int)inputBox.y + 32, 32, BLACK);
+}
+DrawRectangleRounded(sendBtn, 0.25f, 10, Color{ 9, 132, 227, 255 });
+DrawText("Send", (int)sendBtn.x + 22, (int)sendBtn.y + 32, 34, WHITE);
+EndDrawing();
+}
+if (ctx) llama_free(ctx);
+if (model) llama_model_free(model);
+llama_backend_free();
+CloseWindow();
+return 0;
 }
