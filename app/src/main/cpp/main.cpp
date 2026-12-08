@@ -93,7 +93,7 @@ std::string AskPhoneAI(const std::string& userPrompt) {
     }
 
     llama_sampler_free(smpl);
-    llama_kv_self_clear(ctx); // تنظيف الذاكرة المؤقتة للسؤال القادم
+   llama_memory_clear(llama_get_memory(ctx), true); //تنظيف الذاكرة المؤقتة للسؤال القادم
     return response.empty() ? "..." : response;
 }
 
