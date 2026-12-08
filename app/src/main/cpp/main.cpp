@@ -1,454 +1,240 @@
-
-
-#include "raylib.h"
-
-#include <algorithm>
-#include <cmath>
-#include <cctype>
-#include <iomanip>
-#include <sstream>
-#include <stdexcept>
+#include "raymob.h"
+#include "llama.h"
 #include <string>
 #include <vector>
+#include <sstream>
+#include <cstdio>
 
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
-
-namespace {
-
-const char* ExpressionError = nullptr;
-
-struct CalculatorParser {
-    const std::string& expression;
-    size_t position = 0;
-
-    explicit CalculatorParser(const std::string& text) : expression(text) {}
-
-    void SkipSpaces() {
-        while (position < expression.size() && std::isspace(static_cast<unsigned char>(expression[position]))) ++position;
-    }
-
-    double Parse() {
-        double result = ParseExpression();
-        SkipSpaces();
-        if (position != expression.size()) throw std::runtime_error("صيغة غير صالحة");
-        return result;
-    }
-
-    double ParseExpression() {
-        double value = ParseTerm();
-        while (true) {
-            SkipSpaces();
-            if (position < expression.size() && expression[position] == '+') {
-                ++position;
-                value += ParseTerm();
-            } else if (position < expression.size() && expression[position] == '-') {
-                ++position;
-                value -= ParseTerm();
-            } else return value;
-        }
-    }
-
-    double ParseTerm() {
-        double value = ParsePower();
-        while (true) {
-            SkipSpaces();
-            if (position < expression.size() && expression[position] == '*') {
-                ++position;
-                value *= ParsePower();
-            } else if (position < expression.size() && expression[position] == '/') {
-                ++position;
-                double divisor = ParsePower();
-                if (divisor == 0.0) throw std::runtime_error("لا يمكن القسمة على صفر");
-                value /= divisor;
-            } else if (position < expression.size() && expression[position] == '%') {
-                ++position;
-                double divisor = ParsePower();
-                if (divisor == 0.0) throw std::runtime_error("لا يمكن القسمة على صفر");
-                value = std::fmod(value, divisor);
-            } else return value;
-        }
-    }
-
-    double ParsePower() {
-        double value = ParseUnary();
-        SkipSpaces();
-        if (position < expression.size() && expression[position] == '^') {
-            ++position;
-            double exponent = ParseUnary();
-            value = std::pow(value, exponent);
-        }
-        return value;
-    }
-
-    double ParseUnary() {
-        SkipSpaces();
-        if (position < expression.size() && expression[position] == '+') {
-            ++position;
-            return ParseUnary();
-        }
-        if (position < expression.size() && expression[position] == '-') {
-            ++position;
-            return -ParseUnary();
-        }
-        return ParsePrimary();
-    }
-
-    double ParsePrimary() {
-        SkipSpaces();
-        if (position >= expression.size()) throw std::runtime_error("أكمل العملية");
-
-        if (expression[position] == '(') {
-            ++position;
-            double value = ParseExpression();
-            SkipSpaces();
-            if (position >= expression.size() || expression[position] != ')')
-                throw std::runtime_error("أقواس غير متوازنة");
-            ++position;
-            return value;
-        }
-
-        if (std::isalpha(static_cast<unsigned char>(expression[position]))) {
-            size_t start = position;
-            while (position < expression.size() && std::isalpha(static_cast<unsigned char>(expression[position]))) ++position;
-            std::string name = expression.substr(start, position - start);
-            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-
-            if (name == "pi") return M_PI;
-            if (name == "e") return std::exp(1.0);
-
-            SkipSpaces();
-            if (position >= expression.size() || expression[position] != '(')
-                throw std::runtime_error("دالة غير معروفة");
-            ++position;
-            double argument = ParseExpression();
-            SkipSpaces();
-            if (position >= expression.size() || expression[position] != ')')
-                throw std::runtime_error("أقواس غير متوازنة");
-            ++position;
-
-            if (name == "sin") return std::sin(argument);
-            if (name == "cos") return std::cos(argument);
-            if (name == "tan") return std::tan(argument);
-            if (name == "asin") return std::asin(argument);
-            if (name == "acos") return std::acos(argument);
-            if (name == "atan") return std::atan(argument);
-            if (name == "sqrt") {
-                if (argument < 0) throw std::runtime_error("الجذر لعدد سالب غير معرف");
-                return std::sqrt(argument);
-            }
-            if (name == "ln") {
-                if (argument <= 0) throw std::runtime_error("اللوغاريتم الطبيعي يتطلب عدداً موجباً");
-                return std::log(argument);
-            }
-            if (name == "log") {
-                if (argument <= 0) throw std::runtime_error("اللوغاريتم يتطلب عدداً موجباً");
-                return std::log10(argument);
-            }
-            if (name == "abs") return std::fabs(argument);
-            if (name == "exp") return std::exp(argument);
-            throw std::runtime_error("دالة غير معروفة: " + name);
-        }
-
-        size_t start = position;
-        while (position < expression.size() &&
-               (std::isdigit(static_cast<unsigned char>(expression[position])) || expression[position] == '.')) ++position;
-        if (start == position) throw std::runtime_error("رقم غير صحيح");
-
-        try {
-            size_t consumed = 0;
-            double value = std::stod(expression.substr(start, position - start), &consumed);
-            if (consumed == 0) throw std::runtime_error("رقم غير صحيح");
-            return value;
-        } catch (...) {
-            throw std::runtime_error("رقم غير صحيح");
-        }
-    }
+// هيكل لحفظ كل رسالة في المحادثة
+struct ChatMessage {
+    std::string text;
+    bool isUser; // true = رسالة المستخدم، false = رد الذكاء الاصطناعي
 };
 
-std::string FormatNumber(double value) {
-    if (!std::isfinite(value)) throw std::runtime_error("النتيجة غير صالحة");
-    if (value == 0.0) return "0";
-    std::ostringstream stream;
-    stream << std::setprecision(12);
-    if (std::fabs(value) >= 1e10 || std::fabs(value) < 1e-7)
-        stream << std::scientific;
-    stream << value;
-    std::string result = stream.str();
+// متغيرات النموذج العالمية
+llama_model* model = nullptr;
+llama_context* ctx = nullptr;
+
+// 1. دالة لنسخ النموذج من مجلد assets داخل الـ APK إلى ذاكرة الهاتف الداخلية
+std::string ExtractModelFromAssets(const char* assetName) {
+    const char* internalPath = GetApplicationDirectory(); 
+    std::string destPath = std::string(internalPath) + "/" + assetName;
+
+    // إذا كان الملف منسوخاً مسبقاً لا نعيد نسخه
+    if (FileExists(destPath.c_str())) return destPath;
+
+    // قراءة الملف من assets وحفظه في ذاكرة التطبيق
+    int dataSize = 0;
+    unsigned char* fileData = LoadFileData(assetName, &dataSize);
+    if (fileData != nullptr && dataSize > 0) {
+        SaveFileData(destPath.c_str(), fileData, dataSize);
+        UnloadFileData(fileData);
+    }
+    return destPath;
+}
+
+// 2. تهيئة نموذج الذكاء الاصطناعي عند تشغيل التطبيق
+bool InitLocalAI(const std::string& modelPath) {
+    llama_backend_init();
+
+    llama_model_params model_params = llama_model_default_params();
+    model = llama_model_load_from_file(modelPath.c_str(), model_params);
+    if (!model) return false;
+
+    llama_context_params ctx_params = llama_context_default_params();
+    ctx_params.n_ctx = 512;      // حجم الذاكرة المؤقتة للمحادثة
+    ctx_params.n_threads = 4;    // عدد أنوية معالج الهاتف المستخدمة
+    ctx = llama_init_from_model(model, ctx_params);
+    
+    return (ctx != nullptr);
+}
+
+// 3. دالة توليد الإجابة من سؤالك مباشرة بدون إنترنت
+std::string AskPhoneAI(const std::string& userPrompt) {
+    if (!ctx || !model) return "Model not loaded!";
+
+    // تنسيق السؤال بصيغة ChatML المناسبة لنموذج SmolLM2
+    std::string formattedPrompt = "<|im_start|>system\nAnswer briefly in 1 or 2 short sentences.<|im_end|>\n<|im_start|>user\n" 
+                                  + userPrompt + "<|im_end|>\n<|im_start|>assistant\n";
+
+    const llama_vocab* vocab = llama_model_get_vocab(model);
+
+    // تحويل النص إلى أرقام (Tokens)
+    std::vector<llama_token> tokens(formattedPrompt.length() + 16);
+    int n_tokens = llama_tokenize(vocab, formattedPrompt.c_str(), formattedPrompt.length(), tokens.data(), tokens.size(), true, true);
+    if (n_tokens < 0) return "Tokenize error!";
+    tokens.resize(n_tokens);
+
+    // إرسال السؤال للنموذج
+    llama_batch batch = llama_batch_get_one(tokens.data(), tokens.size());
+    if (llama_decode(ctx, batch) != 0) return "Decode error!";
+
+    // تهيئة المولّد لاختيار الكلمات التالية
+    llama_sampler* smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    llama_sampler_chain_add(smpl, llama_sampler_init_greedy());
+
+    std::string response = "";
+    int max_tokens = 50; // الحد الأقصى لطول الإجابة
+
+    for (int i = 0; i < max_tokens; i++) {
+        llama_token new_token_id = llama_sampler_sample(smpl, ctx, -1);
+
+        // التوقف إذا أنهى النموذج كلامه
+        if (llama_vocab_is_eog(vocab, new_token_id)) break;
+
+        // تحويل الرقم الناتج إلى نص
+        char buf[128];
+        int n = llama_token_to_piece(vocab, new_token_id, buf, sizeof(buf), 0, true);
+        if (n > 0) response.append(buf, n);
+
+        // تمرير الكلمة الجديدة لتوليد ما بعدها
+        batch = llama_batch_get_one(&new_token_id, 1);
+        if (llama_decode(ctx, batch) != 0) break;
+    }
+
+    llama_sampler_free(smpl);
+    llama_kv_self_clear(ctx); // تنظيف الذاكرة المؤقتة للسؤال القادم
+    return response.empty() ? "..." : response;
+}
+
+// 4. تقسيم النص الطويل إلى أسطر تناسب عرض الفقاعة
+std::string WrapText(const std::string& text, int maxChars) {
+    std::string result, line, word;
+    std::istringstream words(text);
+    while (words >> word) {
+        if (line.length() + word.length() + 1 > (size_t)maxChars) {
+            result += line + "\n";
+            line = word;
+        } else {
+            if (!line.empty()) line += " ";
+            line += word;
+        }
+    }
+    result += line;
     return result;
 }
 
-double Evaluate(const std::string& expression) {
-    return CalculatorParser(expression).Parse();
-}
-
-bool IsInside(Rectangle bounds, Vector2 point) {
-    return CheckCollisionPointRec(point, bounds);
-}
-
-void DrawButton(Rectangle bounds, const char* label, Color color) {
-    Vector2 mouse = GetMousePosition();
-    bool hovered = IsInside(bounds, mouse);
-    DrawRectangleRounded(bounds, 0.14f, 8, hovered ? Color{62, 74, 94, 255} : color);
-    DrawRectangleRoundedLines(bounds, 0.14f, 8, hovered ? Color{112, 145, 196, 255} : Color{48, 58, 74, 255});
-    int fontSize = 19;
-    int textWidth = MeasureText(label, fontSize);
-    DrawText(label, static_cast<int>(bounds.x + (bounds.width - textWidth) / 2),
-             static_cast<int>(bounds.y + (bounds.height - fontSize) / 2), fontSize, RAYWHITE);
-}
-
-void RemoveLast(std::string& text) {
-    if (text.empty()) return;
-    text.pop_back();
-    while (!text.empty() && (static_cast<unsigned char>(text.back()) & 0xC0) == 0x80) text.pop_back();
-}
-
-std::string NormalizeExpression(std::string expression) {
-    const std::string multiplySymbol = "\u00D7";
-    const std::string divideSymbol = "\u00F7";
-
-    size_t position = 0;
-    while ((position = expression.find(multiplySymbol, position)) != std::string::npos) {
-        expression.replace(position, multiplySymbol.size(), "*");
-        position += 1;
-    }
-
-    position = 0;
-    while ((position = expression.find(divideSymbol, position)) != std::string::npos) {
-        expression.replace(position, divideSymbol.size(), "/");
-        position += 1;
-    }
-    return expression;
-}
-
-struct EquationSolution {
-    double root1 = 0.0;
-    double root2 = 0.0;
-    bool hasTwoRoots = false;
-};
-
-EquationSolution SolveEquation(const std::string& input) {
-    std::string expression = NormalizeExpression(input);
-    size_t equals = expression.find('=');
-    if (equals == std::string::npos) throw std::runtime_error("أدخل معادلة تحتوي على علامة =");
-
-    std::string left = expression.substr(0, equals);
-    std::string right = expression.substr(equals + 1);
-
-    auto replaceX = [](std::string value, double x) {
-        std::ostringstream number;
-        number << '(' << std::setprecision(15) << x << ')';
-        size_t position = 0;
-        while ((position = value.find('x', position)) != std::string::npos) {
-            value.replace(position, 1, number.str());
-            position += number.str().size();
-        }
-        return value;
-    };
-
-    auto equationValue = [&](double x) {
-        return Evaluate(replaceX(left, x)) - Evaluate(replaceX(right, x));
-    };
-
-    std::vector<double> roots;
-    double previousX = -100.0;
-    double previousY = equationValue(previousX);
-
-    for (double x = -99.75; x <= 100.0; x += 0.25) {
-        double currentY = equationValue(x);
-        if (std::fabs(previousY) < 1e-8) {
-            bool found = false;
-            for (double root : roots) if (std::fabs(root - previousX) < 1e-5) found = true;
-            if (!found) roots.push_back(previousX);
-        }
-        if (previousY * currentY < 0.0) {
-            double a = previousX;
-            double b = x;
-            for (int i = 0; i < 80; ++i) {
-                double middle = (a + b) / 2.0;
-                if (equationValue(a) * equationValue(middle) <= 0.0) b = middle;
-                else a = middle;
-            }
-            double root = (a + b) / 2.0;
-            bool found = false;
-            for (double existing : roots) if (std::fabs(existing - root) < 1e-5) found = true;
-            if (!found) roots.push_back(root);
-        }
-        previousX = x;
-        previousY = currentY;
-    }
-
-    if (roots.empty()) throw std::runtime_error("لا يوجد حل حقيقي في المدى -100 إلى 100");
-    EquationSolution solution;
-    solution.root1 = roots[0];
-    if (roots.size() > 1) {
-        solution.root2 = roots[1];
-        solution.hasTwoRoots = true;
-    }
-    return solution;
-}
-
-} // namespace
-
 int main() {
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
-    InitWindow(800, 620, "آلة حاسبة متقدمة");
-    SetWindowMinSize(720, 620);
+    InitWindow(0, 0, "AI Chat");
     SetTargetFPS(60);
 
-    std::string expression;
-    std::string result = "0";
-    std::string errorMessage;
-    std::vector<std::string> history;
+    int screenW = GetScreenWidth();
+    int screenH = GetScreenHeight();
 
-    const std::vector<std::string> keys = {
-        "7", "8", "9", "/", "sqrt(",
-        "4", "5", "6", "*", "^",
-        "1", "2", "3", "-", "(",
-        "0", ".", "%", "+", ")",
-        "sin(", "cos(", "tan(", "ln(", "pi",
-        "log(", "abs(", "exp(", "e", "x",
-        "=", "C"
-    };
+    // استخراج وتحميل النموذج من مجلد assets (تأكد من تطابق الاسم تماماً)
+    std::string modelPath = ExtractModelFromAssets("SmolLM2-135M-Instruct-Q4_K_L.gguf");
+    bool aiReady = InitLocalAI(modelPath);
+
+    std::vector<ChatMessage> messages;
+    messages.push_back({ aiReady ? "Hello! How can I help you today?" : "Error: AI Model failed to load!", false });
+
+    std::string currentInput = "";
+    int fontSize = 36;
+    bool keyboardOpen = false;
 
     while (!WindowShouldClose()) {
-        const int screenWidth = GetScreenWidth();
-        const int screenHeight = GetScreenHeight();
-        const float startX = 40.0f;
-        const float startY = 145.0f;
-        const float buttonWidth = 72.0f;
-        const float buttonHeight = 48.0f;
-        const float gap = 8.0f;
-        const Rectangle inputBox{startX, 58, 720, 62};
-        const Vector2 mouse = GetMousePosition();
+        Vector2 touchPos = GetMousePosition();
+        bool tapped = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            for (size_t i = 0; i < keys.size(); ++i) {
-                const int row = static_cast<int>(i / 5);
-                const int column = static_cast<int>(i % 5);
-                Rectangle button{
-                    startX + column * (buttonWidth + gap),
-                    startY + row * (buttonHeight + gap),
-                    buttonWidth, buttonHeight
-                };
-                if (IsInside(button, mouse)) {
-                    const std::string& key = keys[i];
-                    if (key == "C") {
-                        expression.clear();
-                        result = "0";
-                        errorMessage.clear();
-                    } else {
-                        expression += key;
-                    }
-                }
+        // رفع شريط الكتابة للأعلى قليلاً عند فتح لوحة المفاتيح لكي لا تغطيه
+        int barOffsetY = keyboardOpen ? 650 : 150;
+        Rectangle inputBox = { 20, (float)(screenH - barOffsetY + 20), (float)(screenW - 190), 100 };
+        Rectangle sendBtn  = { (float)(screenW - 150), (float)(screenH - barOffsetY + 20), 130, 100 };
+
+        // 1. إظهار لوحة مفاتيح الهاتف عند لمس مربع الكتابة
+        if (tapped && CheckCollisionPointRec(touchPos, inputBox)) {
+            ShowSoftKeyboard();
+            keyboardOpen = true;
+        } else if (tapped && !CheckCollisionPointRec(touchPos, sendBtn) && keyboardOpen) {
+            HideSoftKeyboard();
+            keyboardOpen = false;
+        }
+
+        // 2. التقاط الحروف المكتوبة من لوحة مفاتيح الهاتف
+        int key = GetCharPressed();
+        while (key > 0) {
+            if (key >= 32 && key <= 125) {
+                currentInput += (char)key;
+            }
+            key = GetCharPressed();
+        }
+        if (IsKeyPressed(KEY_BACKSPACE) && !currentInput.empty()) {
+            currentInput.pop_back();
+        }
+
+        // 3. إرسال الرسالة عند الضغط على زر Send أو مفتاح Enter
+        bool sendTriggered = (tapped && CheckCollisionPointRec(touchPos, sendBtn)) || IsKeyPressed(KEY_ENTER);
+        if (sendTriggered && !currentInput.empty() && aiReady) {
+            HideSoftKeyboard();
+            keyboardOpen = false;
+            
+            messages.push_back({ WrapText(currentInput, 26), true });
+            
+            std::string reply = AskPhoneAI(currentInput);
+            messages.push_back({ WrapText(reply, 26), false });
+
+            currentInput = "";
+            
+            // الإبقاء على آخر 6 رسائل فقط لكي لا تخرج عن الشاشة
+            if (messages.size() > 6) {
+                messages.erase(messages.begin(), messages.begin() + (messages.size() - 6));
             }
         }
 
-        if (IsKeyPressed(KEY_BACKSPACE)) RemoveLast(expression);
-        if (IsKeyPressed(KEY_ESCAPE)) {
-            expression.clear();
-            result = "0";
-            errorMessage.clear();
-        }
-
-        int codepoint = GetCharPressed();
-        while (codepoint > 0) {
-            if (codepoint >= 32 && codepoint != 127 && expression.size() < 180) {
-                int encodedSize = 0;
-                const char* encoded = CodepointToUTF8(codepoint, &encodedSize);
-                if (encodedSize > 0) expression.append(encoded, encodedSize);
-            }
-            codepoint = GetCharPressed();
-        }
-
-        auto calculate = [&]() {
-            if (expression.empty()) return;
-            try {
-                if (expression.find('=') != std::string::npos) {
-                    EquationSolution solution = SolveEquation(expression);
-                    result = solution.hasTwoRoots
-                        ? "x1 = " + FormatNumber(solution.root1) + ", x2 = " + FormatNumber(solution.root2)
-                        : "x = " + FormatNumber(solution.root1);
-                } else {
-                    result = FormatNumber(Evaluate(expression));
-                }
-                errorMessage.clear();
-                history.insert(history.begin(), expression + " = " + result);
-                if (history.size() > 8) history.pop_back();
-            } catch (const std::exception& e) {
-                errorMessage = e.what();
-                result = "خطأ";
-            }
-        };
-
-        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) calculate();
-
-        const Rectangle equalsButton{
-            startX + 4 * (buttonWidth + gap),
-            startY + 6 * (buttonHeight + gap),
-            buttonWidth, buttonHeight
-        };
-        const Rectangle backspaceButton{
-            startX + 3 * (buttonWidth + gap),
-            startY + 6 * (buttonHeight + gap),
-            buttonWidth, buttonHeight
-        };
-
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            if (IsInside(equalsButton, mouse)) calculate();
-            if (IsInside(backspaceButton, mouse)) RemoveLast(expression);
-        }
-
+        // --- الرسم ---
         BeginDrawing();
-        ClearBackground(Color{18, 24, 32, 255});
-        DrawRectangle(0, 0, screenWidth, 6, Color{89, 161, 133, 255});
-        DrawText("SCIENTIFIC CALCULATOR", 40, 20, 18, Color{145, 170, 191, 255});
+        ClearBackground(Color{ 245, 246, 250, 255 });
 
-        DrawRectangleRounded(inputBox, 0.10f, 8, Color{31, 40, 52, 255});
-        DrawRectangleRoundedLines(inputBox, 0.10f, 8, Color{89, 161, 133, 255});
-        DrawText(expression.empty() ? "0" : expression.c_str(), 58, 68, 24, RAYWHITE);
+        // 1. الشريط العلوي (Header)
+        DrawRectangle(0, 0, screenW, 120, Color{ 45, 52, 54, 255 });
+        DrawText("My Offline AI", 35, 42, 42, WHITE);
 
-        if (!errorMessage.empty()) {
-            DrawText(errorMessage.c_str(), 40, 125, 15, Color{255, 120, 120, 255});
+        // 2. فقاعات المحادثة
+        int currentY = 150;
+        for (const auto& msg : messages) {
+            int lineCount = 1;
+            for (char c : msg.text) if (c == '\n') lineCount++;
+            int bubbleH = (lineCount * (fontSize + 8)) + 30;
+            int bubbleW = screenW - 140;
+
+            if (msg.isUser) {
+                Rectangle userBubble = { (float)(screenW - bubbleW - 25), (float)currentY, (float)bubbleW, (float)bubbleH };
+                DrawRectangleRounded(userBubble, 0.2f, 10, Color{ 9, 132, 227, 255 });
+                DrawText(msg.text.c_str(), (int)userBubble.x + 25, currentY + 18, fontSize, WHITE);
+            } else {
+                Rectangle aiBubble = { 25, (float)currentY, (float)bubbleW, (float)bubbleH };
+                DrawRectangleRounded(aiBubble, 0.2f, 10, WHITE);
+                DrawRectangleRoundedLines(aiBubble, 0.2f, 10, LIGHTGRAY);
+                DrawText(msg.text.c_str(), 50, currentY + 18, fontSize, DARKGRAY);
+            }
+
+            currentY += bubbleH + 25;
+        }
+
+        // 3. شريط الكتابة السفلي
+        DrawRectangle(0, screenH - barOffsetY, screenW, 150, WHITE);
+        DrawLine(0, screenH - barOffsetY, screenW, screenH - barOffsetY, LIGHTGRAY);
+
+        // مربع النص
+        DrawRectangleRounded(inputBox, 0.25f, 10, Color{ 240, 240, 240, 255 });
+        if (currentInput.empty()) {
+            DrawText("Tap here to type...", (int)inputBox.x + 25, (int)inputBox.y + 32, 32, GRAY);
         } else {
-            const std::string resultLabel = "= " + result;
-            int resultWidth = MeasureText(resultLabel.c_str(), 28);
-            DrawText(resultLabel.c_str(), std::max(400, screenWidth - 760), 98, 28,
-                     Color{120, 220, 170, 255});
+            std::string displayStr = currentInput.length() > 22 ? currentInput.substr(currentInput.length() - 22) : currentInput;
+            DrawText((displayStr + "|").c_str(), (int)inputBox.x + 25, (int)inputBox.y + 32, 32, BLACK);
         }
 
-        for (size_t i = 0; i < keys.size(); ++i) {
-            const int row = static_cast<int>(i / 5);
-            const int column = static_cast<int>(i % 5);
-            Rectangle button{
-                startX + column * (buttonWidth + gap),
-                startY + row * (buttonHeight + gap),
-                buttonWidth, buttonHeight
-            };
-            const bool operatorKey = keys[i].find_first_of("*/+-^()%") != std::string::npos;
-            const bool functionKey = keys[i].find("(") != std::string::npos;
-            Color buttonColor = operatorKey ? Color{70, 92, 124, 255} :
-                                functionKey ? Color{72, 82, 114, 255} :
-                                Color{48, 59, 74, 255};
-            if (keys[i] == "C") buttonColor = Color{139, 67, 67, 255};
-            DrawButton(button, keys[i].c_str(), buttonColor);
-        }
+        // زر الإرسال (Send)
+        DrawRectangleRounded(sendBtn, 0.25f, 10, Color{ 9, 132, 227, 255 });
+        DrawText("Send", (int)sendBtn.x + 22, (int)sendBtn.y + 32, 34, WHITE);
 
-        DrawButton(equalsButton, "=", Color{47, 125, 95, 255});
-        DrawButton(backspaceButton, "Back", Color{112, 78, 78, 255});
-
-        DrawText("HISTORY", 560, 145, 14, Color{145, 170, 191, 255});
-        for (size_t i = 0; i < history.size(); ++i) {
-            DrawText(history[i].c_str(), 560, 170 + static_cast<int>(i * 18), 13,
-                     i == 0 ? Color{120, 220, 170, 255} : Color{175, 187, 198, 255});
-        }
-
-        DrawText("Enter = calculate    Backspace = delete    Esc = clear", 40, screenHeight - 28, 14,
-                 Color{145, 170, 191, 255});
         EndDrawing();
     }
 
+    // تنظيف الذاكرة عند إغلاق التطبيق
+    if (ctx) llama_free(ctx);
+    if (model) llama_model_free(model);
+    llama_backend_free();
     CloseWindow();
     return 0;
 }
