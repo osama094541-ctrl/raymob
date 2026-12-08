@@ -184,82 +184,77 @@ int main() {
     std::string currentInput = "";
     int fontSize = 36;
 
+   bool touchWasDown = false;
+
     while (!WindowShouldClose()) {
         int screenW = GetScreenWidth();
         int screenH = GetScreenHeight();
 
-        Vector2 touchPos = GetMousePosition();
-        bool tapped = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+        // قراءة إحداثيات اللمس الفعلية للأندرويد أو الفأرة للمحاكي
+        bool isDown = (GetTouchPointCount() > 0) || IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+        Vector2 touchPos = (GetTouchPointCount() > 0) ? GetTouchPosition(0) : GetMousePosition();
+        bool tapped = (isDown && !touchWasDown);
+        touchWasDown = isDown;
 
-        // أزرار سريعة للتجربة المباشرة بضغطة واحدة فوق شريط الكتابة
-        Rectangle qBtn1 = { 20, (float)(screenH - 220), 220, 60 };
-        Rectangle qBtn2 = { 255, (float)(screenH - 220), 260, 60 };
-
-        // شريط الكتابة الثابت في أسفل الشاشة لسهولة اللمس والإرسال
+        Rectangle qBtn1 = { 20, (float)(screenH - 220), 240, 65 };
+        Rectangle qBtn2 = { 280, (float)(screenH - 220), 280, 65 };
         Rectangle inputBox = { 20, (float)(screenH - 130), (float)(screenW - 210), 100 };
         Rectangle sendBtn  = { (float)(screenW - 170), (float)(screenH - 130), 150, 100 };
 
-        if (tapped && CheckCollisionPointRec(touchPos, inputBox)) {
-            ShowSoftKeyboard();
+        std::string promptToSend = "";
+
+        if (tapped) {
+            if (CheckCollisionPointRec(touchPos, inputBox)) {
+                ShowSoftKeyboard();
+            } else if (CheckCollisionPointRec(touchPos, qBtn1)) {
+                promptToSend = "Who are you?";
+            } else if (CheckCollisionPointRec(touchPos, qBtn2)) {
+                promptToSend = "Tell me a joke";
+            } else if (CheckCollisionPointRec(touchPos, sendBtn) && !currentInput.empty()) {
+                promptToSend = currentInput;
+                currentInput = "";
+            }
         }
 
-        // تعبئة النص من الأزرار السريعة للتجربة الفورية
-        if (tapped && CheckCollisionPointRec(touchPos, qBtn1)) {
-            currentInput = "Who are you?";
-        }
-        if (tapped && CheckCollisionPointRec(touchPos, qBtn2)) {
-            currentInput = "Tell me a joke";
-        }
-
-        // 1. التقاط الحروف عبر GetCharPressed (لوحة المفاتيح الافتراضية)
+        // التقاط الكتابة من الكيبورد
         int charKey = GetCharPressed();
         while (charKey > 0) {
-            if (charKey >= 32 && charKey <= 125) {
-                currentInput += (char)charKey;
-            }
+            if (charKey >= 32 && charKey <= 125) currentInput += (char)charKey;
             charKey = GetCharPressed();
         }
 
-        // 2. التقاط الحروف عبر GetKeyPressed (لكيبورد الحاسوب والمحاكيات مثل BlueStacks)
         int rawKey = GetKeyPressed();
         while (rawKey > 0) {
             if (rawKey >= KEY_A && rawKey <= KEY_Z) {
                 bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
                 char c = (char)(shift ? rawKey : (rawKey + 32));
-                // تجنب التكرار إذا التقطه GetCharPressed
-                if (currentInput.empty() || currentInput.back() != c) {
-                    currentInput += c;
-                }
+                if (currentInput.empty() || currentInput.back() != c) currentInput += c;
             } else if (rawKey >= KEY_ZERO && rawKey <= KEY_NINE) {
                 currentInput += (char)rawKey;
             } else if (rawKey == KEY_SPACE) {
                 currentInput += ' ';
             } else if (rawKey == KEY_BACKSPACE && !currentInput.empty()) {
                 currentInput.pop_back();
+            } else if (rawKey == KEY_ENTER && !currentInput.empty()) {
+                promptToSend = currentInput;
+                currentInput = "";
             }
             rawKey = GetKeyPressed();
         }
 
-        // إرسال الرسالة عند الضغط على زر Send أو مفتاح Enter
-        bool sendTriggered = (tapped && CheckCollisionPointRec(touchPos, sendBtn)) || IsKeyPressed(KEY_ENTER);
-        if (sendTriggered && !currentInput.empty() && aiReady) {
-            HideSoftKeyboard();
-            
+        // تنفيذ الإرسال وتوليد الرد
+        if (!promptToSend.empty() && aiReady) {
             int charsPerLine = (screenW - 200) / 20;
             if (charsPerLine < 20) charsPerLine = 20;
 
-            messages.push_back({ WrapText(currentInput, charsPerLine), true });
-            
-            std::string reply = AskPhoneAI(currentInput);
+            messages.push_back({ WrapText(promptToSend, charsPerLine), true });
+            std::string reply = AskPhoneAI(promptToSend);
             messages.push_back({ WrapText(reply, charsPerLine), false });
 
-            currentInput = "";
-            
             if (messages.size() > 4) {
                 messages.erase(messages.begin(), messages.begin() + (messages.size() - 4));
             }
         }
-
         BeginDrawing();
         ClearBackground(Color{ 245, 246, 250, 255 });
 
