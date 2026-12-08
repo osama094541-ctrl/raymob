@@ -29,8 +29,23 @@ jobs:
         run: |
           mkdir -p app/src/main/assets
           pip install -q huggingface_hub
-          python3 -c "from huggingface_hub import hf_hub_download; hf_hub_download(repo_id='HuggingFaceTB/SmolLM2-135M-Instruct-GGUF', filename='smollm2-135m-instruct-q4_k_m.gguf', local_dir='app/src/main/assets')"
-          mv app/src/main/assets/smollm2-135m-instruct-q4_k_m.gguf app/src/main/assets/SmolLM2-135M-Instruct-Q4_K_L.gguf
+          python3 -c "
+          from huggingface_hub import HfApi, hf_hub_download
+          api = HfApi()
+          models = api.list_models(search='SmolLM2-135M-Instruct-GGUF', limit=10)
+          for m in models:
+              try:
+                  files = api.list_repo_files(m.id)
+                  ggufs = [f for f in files if f.endswith('.gguf') and ('q4' in f.lower() or 'q8' in f.lower())]
+                  if ggufs:
+                      print('Downloading from:', m.id, ggufs[0])
+                      hf_hub_download(repo_id=m.id, filename=ggufs[0], local_dir='app/src/main/assets')
+                      import os
+                      os.rename('app/src/main/assets/' + ggufs[0], 'app/src/main/assets/SmolLM2-135M-Instruct-Q4_K_L.gguf')
+                      break
+              except Exception as e:
+                  print('Skip:', m.id, e)
+          "
           ls -lh app/src/main/assets/SmolLM2-135M-Instruct-Q4_K_L.gguf
           if [ $(stat -c%s "app/src/main/assets/SmolLM2-135M-Instruct-Q4_K_L.gguf") -lt 50000000 ]; then exit 1; fi
       - name: Grant execute permission for gradlew
